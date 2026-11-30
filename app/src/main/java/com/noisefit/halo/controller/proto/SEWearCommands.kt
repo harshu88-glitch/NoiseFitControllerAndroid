@@ -101,10 +101,20 @@ object SEWearCommands {
 
     fun simple(id: Int): ByteArray = varintField(1, id)
 
-    fun setSystemTime(): ByteArray {
-        val nowSec = (System.currentTimeMillis() / 1000L).toInt()
-        val tzHours = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 3600000
-        val timeSet = concat(varintField(1, nowSec), varintField(2, if (tzHours >= 0) tzHours else tzHours + 256))
+    fun setSystemTime(is12HourFormat: Boolean = false): ByteArray {
+        val nowMs = System.currentTimeMillis()
+        val nowSec = (nowMs / 1000L).toInt()
+        val offsetMs = TimeZone.getDefault().getOffset(nowMs)
+        // Firmware 1.3.0 stores timezone offset in 15-minute units (quarter-hours): (offsetMinutes * 4) / 60
+        val offsetQuarters = Math.round(offsetMs / 900000.0).toInt()
+        // Protobuf sint32 zigzag encoding: (n shl 1) xor (n shr 31)
+        val zigzagOffset = (offsetQuarters shl 1) xor (offsetQuarters shr 31)
+        val timeFormat = if (is12HourFormat) 1 else 0
+        val timeSet = concat(
+            varintField(1, nowSec),
+            varintField(2, zigzagOffset),
+            varintField(3, timeFormat)
+        )
         return concat(varintField(1, SEFunctionId.SET_SYSTEM_TIME), bytesField(5, bytesField(1, timeSet)))
     }
 
