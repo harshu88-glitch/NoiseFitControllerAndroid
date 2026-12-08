@@ -8,14 +8,21 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import com.noisefit.halo.controller.ble.tally.TallyWatchPresenter
 import com.noisefit.halo.controller.data.HaloPreferences
+import com.noisefit.halo.controller.data.tally.TallyRepository
+import com.noisefit.halo.controller.domain.tally.ConnectionState
 import com.noisefit.halo.controller.proto.ProtoNode
 import com.noisefit.halo.controller.proto.SEFunctionId
 import com.noisefit.halo.controller.proto.SEWearCommands
 import com.noisefit.halo.controller.ui.MainActivity
 import com.noisefit.halo.controller.widget.HaloWidgetProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 data class TallyUiState(
     val count: Int = 0,
@@ -40,8 +47,11 @@ class HaloBleService : Service() {
     }
 
     private val binder = LocalBinder()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     lateinit var prefs: HaloPreferences
     lateinit var gattManager: HaloGattManager
+    lateinit var tallyRepository: TallyRepository
+    lateinit var tallyPresenter: TallyWatchPresenter
     private var ringtone: Ringtone? = null
 
     private val _tallyState = MutableStateFlow(TallyUiState())
@@ -51,15 +61,22 @@ class HaloBleService : Service() {
         super.onCreate()
         instance = this
         prefs = HaloPreferences(this)
+        tallyRepository = TallyRepository(this)
+        gattManager = HaloGattManager(this, ::handleWatchEvent)
+        tallyPresenter = TallyWatchPresenter(tallyRepository, gattManager, serviceScope).apply { start() }
+        serviceScope.launch {
+            gattManager.state.collect { ui ->
+                tallyRepository.updateConnection(if (ui.connected) ConnectionState.CONNECTED else ConnectionState.DISCONNECTED)
+            }
+        }
         _tallyState.value = TallyUiState(
             count = prefs.tallyCount,
             rounds = prefs.tallyRounds,
             target = prefs.tallyTarget,
             musicMode = prefs.tallyMusicMode
         )
-        gattManager = HaloGattManager(this, ::handleWatchEvent)
         createChannel()
-        startForeground(NOTIF_ID, buildNotification("Ready for ${prefs.savedMac}"))
+        startForeground(NOTIF_ID, buildNotification("Ready for ${TallyRepository.maskMac(prefs.savedMac)}"))
         HaloWidgetProvider.updateAll(this, null, false)
     }
 
@@ -94,22 +111,10 @@ class HaloBleService : Service() {
             SEFunctionId.REQUEST_WEATHER -> {
                 gattManager.sendApricotProtobuf(SEWearCommands.pushWeather(prefs.weatherCity, 27, 21, 33, 0, "Sunny"))
             }
-            SEFunctionId.REQUEST_MUSIC_STATE -> {
-                if (prefs.tallyMusicMode) pushTallyDisplay()
-            }
-            SEFunctionId.SEND_MUSIC_CMD -> {
-                val cmd = node.getMsg(14)?.getIntOrNull(2) ?: return
-                if (prefs.tallyMusicMode) {
-                    when (cmd) {
-                        1, 2, 4, 5 -> stepTally(1)
-                        3 -> stepTally(-1)
-                        6 -> resetTally()
-                    }
-                }
-            }
+            SEFunctionId.REQUEST_MUSIC_STATE,
+            SEFunctionId.SEND_MUSIC_CMD,
             SEFunctionId.WEAR_SEND_PHOTOGRAGH_MODE -> {
-                val mode = node.getMsg(12)?.getIntOrNull(2)
-                if (mode == 2) stepTally(1)
+                tallyRepository.onWatchEvent(id, node)
             }
         }
     }
