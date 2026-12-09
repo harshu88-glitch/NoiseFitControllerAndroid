@@ -191,8 +191,8 @@ fun SettingsTab(service: HaloBleService?, onOpenNotifSettings: () -> Unit) {
         Button(onClick = onOpenNotifSettings, modifier = Modifier.fillMaxWidth()) { Text("🔔 Grant Notification Relay Access") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.setSystemTime()) }) { Text("🕐 Sync Mobile Time") }
-            Button(onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.setTimeFormat(1)) }) { Text("12h") }
-            Button(onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.setTimeFormat(0)) }) { Text("24h") }
+            Button(onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.setSystemTime(is12HourFormat = true)) }) { Text("12h") }
+            Button(onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.setSystemTime(is12HourFormat = false)) }) { Text("24h") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.setVibration(2)) }) { Text("📳 Vib High") }

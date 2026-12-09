@@ -61,10 +61,10 @@ class TallyWatchPresenter(
         gattManager.sendApricotProtobuf(
             SEWearCommands.syncMusicInfo(
                 title = line1,
-                artist = state.label,
-                album = line2,
-                duration = state.target.coerceAtLeast(1),
-                progress = state.count
+                playerName = state.label,
+                artist = line2,
+                curProgress = state.count,
+                totalProgress = state.target.coerceAtLeast(1)
             )
         )
     }
