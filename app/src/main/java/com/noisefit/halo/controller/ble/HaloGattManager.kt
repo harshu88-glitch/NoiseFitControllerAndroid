@@ -173,10 +173,15 @@ class HaloGattManager(
                     }
                 }
                 _state.update { it.copy(connected = true) }
-                log("Ready! Apricot 2-step active.")
+                log("Ready! Apricot 2-step active. Requesting MTU 247...")
+                g.requestMtu(247)
                 sendApricotProtobuf(SEWearCommands.setSystemTime())
                 sendApricotProtobuf(SEWearCommands.simple(SEFunctionId.GET_DEVICE_BATTERY_STATUS))
             }
+        }
+
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            log("MTU negotiated: $mtu (status=$status, usable=${mtu - 5}B)")
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
