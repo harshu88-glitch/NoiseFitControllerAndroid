@@ -30,6 +30,7 @@ import com.noisefit.halo.controller.proto.SEWearCodec
 import com.noisefit.halo.controller.proto.SEWearCommands
 import com.noisefit.halo.controller.ui.tally.TallyScreen
 import com.noisefit.halo.controller.ui.tally.TallyViewModel
+import com.noisefit.halo.controller.ui.watchface.WatchFaceScreen
 
 class MainActivity : ComponentActivity() {
 
@@ -125,7 +126,7 @@ fun HaloAppScreen(service: HaloBleService?, onOpenNotifSettings: () -> Unit) {
                 0 -> HealthTab(service, state)
                 1 -> TallyScreen(remember(service) { TallyViewModel(service) })
                 2 -> SettingsTab(service, onOpenNotifSettings)
-                3 -> FacesWeatherTab(service, state)
+                3 -> WatchFaceScreen(service, state)
                 4 -> ConsoleTab(service, state)
             }
         }
