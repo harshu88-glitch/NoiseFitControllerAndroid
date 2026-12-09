@@ -132,7 +132,7 @@ fun WatchFaceScreen(service: HaloBleService?, state: HaloUiState) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.setWatchFace(id)) }) { Text("Set") }
                                 OutlinedButton(
-                                    onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.removeWatchFace(id)) },
+                                    onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.deleteWatchFace(id)) },
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = RedAlert)
                                 ) { Text("Del") }
                             }

@@ -60,7 +60,7 @@ class WatchFaceTransferEngine(
             try {
                 _progress.value = TransferProgress(state = TransferState.PREPARING, message = "Sending prepare upload (83)...")
                 gattManager.sendApricotProtobuf(
-                    SEWearCommands.prepareWatchFace(slotId, face.rgb565Bytes.size, isReplaceable = true)
+                    SEWearCommands.prepareInstallWatchFace(slotId, face.rgb565Bytes.size)
                 )
                 delay(400L)
 
