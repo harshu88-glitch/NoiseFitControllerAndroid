@@ -24,10 +24,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.noisefit.halo.controller.ble.HaloBleService
+import com.noisefit.halo.controller.ble.HaloKeepAlive
 import com.noisefit.halo.controller.ble.HaloUiState
 import com.noisefit.halo.controller.proto.SEFunctionId
 import com.noisefit.halo.controller.proto.SEWearCodec
 import com.noisefit.halo.controller.proto.SEWearCommands
+import com.noisefit.halo.controller.ui.health.HealthScreen
 import com.noisefit.halo.controller.ui.tally.TallyScreen
 import com.noisefit.halo.controller.ui.tally.TallyViewModel
 import com.noisefit.halo.controller.ui.watchface.WatchFaceScreen
@@ -53,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestBlePermissions()
+        maybeRequestBatteryWhitelist()
 
         val svcIntent = Intent(this, HaloBleService::class.java)
         ContextCompat.startForegroundService(this, svcIntent)
@@ -81,6 +84,18 @@ class MainActivity : ComponentActivity() {
         permLauncher.launch(perms.toTypedArray())
     }
 
+    /** XOS kills non-whitelisted background services; ask once, then rely on keepalive alarms. */
+    private fun maybeRequestBatteryWhitelist() {
+        if (HaloKeepAlive.isBatteryWhitelisted(this)) return
+        val prefs = com.noisefit.halo.controller.data.HaloPreferences(this)
+        if (prefs.batteryWhitelistRequested) return
+        prefs.batteryWhitelistRequested = true
+        try {
+            startActivity(HaloKeepAlive.batteryWhitelistIntent(this))
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onDestroy() {
         if (bound) unbindService(conn)
         super.onDestroy()
@@ -104,9 +119,12 @@ fun HaloAppScreen(service: HaloBleService?, onOpenNotifSettings: () -> Unit) {
                         label = { Text("Watch MAC") }, modifier = Modifier.weight(1f), singleLine = true
                     )
                     Button(onClick = {
-                        if (state.connected) service?.gattManager?.disconnect()
-                        else {
+                        if (state.connected) {
+                            service?.prefs?.autoConnectEnabled = false
+                            service?.gattManager?.disconnect()
+                        } else {
                             service?.prefs?.savedMac = macInput
+                            service?.prefs?.autoConnectEnabled = true
                             service?.gattManager?.connect(macInput.trim(), autoConnect = true)
                         }
                     }) { Text(if (state.connected) "Disconnect" else "Connect") }
@@ -123,7 +141,7 @@ fun HaloAppScreen(service: HaloBleService?, onOpenNotifSettings: () -> Unit) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize().padding(12.dp)) {
             when (selectedTab) {
-                0 -> HealthTab(service, state)
+                0 -> HealthScreen(service, state)
                 1 -> TallyScreen(remember(service) { TallyViewModel(service) })
                 2 -> SettingsTab(service, onOpenNotifSettings)
                 3 -> WatchFaceScreen(service, state)
@@ -188,7 +206,30 @@ fun TallyTab(service: HaloBleService?) {
 
 @Composable
 fun SettingsTab(service: HaloBleService?, onOpenNotifSettings: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { HaloKeepAlive.scheduleKeepAlive(context.applicationContext) }
+    var batteryOk by remember { mutableStateOf(HaloKeepAlive.isBatteryWhitelisted(context)) }
+    @Composable
+    fun RefreshBatteryCard() {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Background survival (Infinix/XOS)", fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (batteryOk) "Whitelisted — the service can stay alive with the screen off."
+                    else "Not whitelisted. XOS may kill the BLE service in the pocket. Tap below, then allow Halo in the system dialog. Keepalive alarms + boot restore are already armed.",
+                    color = Color(0xFF94A3B8), fontSize = 13.sp
+                )
+                if (!batteryOk) {
+                    Button(onClick = {
+                        try { context.startActivity(HaloKeepAlive.batteryWhitelistIntent(context)) } catch (_: Exception) {}
+                        batteryOk = HaloKeepAlive.isBatteryWhitelisted(context)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Allow background / battery exemption") }
+                }
+            }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RefreshBatteryCard()
         Button(onClick = onOpenNotifSettings, modifier = Modifier.fillMaxWidth()) { Text("🔔 Grant Notification Relay Access") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { service?.gattManager?.sendApricotProtobuf(SEWearCommands.setSystemTime()) }) { Text("🕐 Sync Mobile Time") }

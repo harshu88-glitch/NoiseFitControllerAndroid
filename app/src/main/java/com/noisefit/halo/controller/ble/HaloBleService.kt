@@ -10,6 +10,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.noisefit.halo.controller.ble.tally.TallyWatchPresenter
 import com.noisefit.halo.controller.data.HaloPreferences
+import com.noisefit.halo.controller.data.health.HealthSyncEngine
 import com.noisefit.halo.controller.data.tally.TallyRepository
 import com.noisefit.halo.controller.domain.tally.ConnectionState
 import com.noisefit.halo.controller.proto.ProtoNode
@@ -52,6 +53,8 @@ class HaloBleService : Service() {
     lateinit var gattManager: HaloGattManager
     lateinit var tallyRepository: TallyRepository
     lateinit var tallyPresenter: TallyWatchPresenter
+    lateinit var healthSync: HealthSyncEngine
+    private var watchdog: HaloWatchdog? = null
     private var ringtone: Ringtone? = null
 
     private val _tallyState = MutableStateFlow(TallyUiState())
@@ -63,12 +66,33 @@ class HaloBleService : Service() {
         prefs = HaloPreferences(this)
         tallyRepository = TallyRepository(this)
         gattManager = HaloGattManager(this, ::handleWatchEvent)
+        healthSync = HealthSyncEngine(this, serviceScope) { bytes ->
+            gattManager.sendApricotProtobuf(bytes)
+        }
         tallyPresenter = TallyWatchPresenter(tallyRepository, gattManager, serviceScope).apply { start() }
         serviceScope.launch {
+            var wasConnected = false
             gattManager.state.collect { ui ->
                 tallyRepository.updateConnection(if (ui.connected) ConnectionState.CONNECTED else ConnectionState.DISCONNECTED)
+                if (ui.connected && !wasConnected) {
+                    // Just (re)connected: ask for a fresh time/battery snapshot and pull offline health.
+                    gattManager.sendApricotProtobuf(SEWearCommands.setSystemTime())
+                    gattManager.sendApricotProtobuf(SEWearCommands.simple(SEFunctionId.GET_DEVICE_BATTERY_STATUS))
+                    healthSync.syncNow()
+                    prefs.lastHealthSyncMs = System.currentTimeMillis()
+                }
+                wasConnected = ui.connected
             }
         }
+        watchdog = HaloWatchdog(
+            context = this,
+            scope = serviceScope,
+            gattManager = gattManager,
+            isAutoConnectEnabled = { prefs.autoConnectEnabled },
+            savedMac = { prefs.savedMac },
+            onPing = { /* keepalive alarm is scheduled in onStartCommand/AlarmReceiver; re-arming every 20s would reset its 5-min timer and starve it */ }
+        ).also { it.start() }
+        healthSync.startPeriodicSync()
         _tallyState.value = TallyUiState(
             count = prefs.tallyCount,
             rounds = prefs.tallyRounds,
@@ -85,19 +109,39 @@ class HaloBleService : Service() {
             ACTION_STOP_ALARM -> stopFindPhoneRing()
             ACTION_RING_WATCH -> gattManager.sendApricotProtobuf(SEWearCommands.simple(SEFunctionId.FIND_WEAR))
         }
+        HaloKeepAlive.scheduleKeepAlive(this)
+        if (prefs.autoConnectEnabled && !gattManager.state.value.connected) {
+            gattManager.connect(prefs.savedMac, autoConnect = true)
+        }
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // XOS swipes kill the process; schedule a fast restart like stock ConnectionService (1s).
+        HaloKeepAlive.scheduleRestart(this, 1_000L)
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         instance = null
+        watchdog?.stop()
+        healthSync.stop()
         stopFindPhoneRing()
         gattManager.disconnect()
+        HaloKeepAlive.scheduleRestart(this, 3_000L)
         super.onDestroy()
     }
 
     private fun handleWatchEvent(id: Int, node: ProtoNode, raw: ByteArray) {
+        // Health engine owns 112/113 offline sync + 165/733 live samples.
+        when (id) {
+            SEFunctionId.GET_FITNESS_TYPE_ID_LIST,
+            SEFunctionId.REQUEST_FITNESS_TYPE_ID,
+            SEFunctionId.REPORT_BASIC_DATA,
+            SEFunctionId.REPORT_REAL_TIME_HEART_RATE_DATA -> healthSync.onWatchPacket(id, node)
+        }
         when (id) {
             SEFunctionId.GET_DEVICE_BATTERY_STATUS -> {
                 val batt = gattManager.state.value.battery

@@ -217,6 +217,12 @@ object SEWearCommands {
         return concat(varintField(1, cmd), bytesField(9, bytesField(1, ft)))
     }
 
+    /** Confirm (115) a fetched fitness record so the watch drops it from offline storage. */
+    fun confirmFitnessRecord(timeSec: Long, fnType: Int): ByteArray {
+        val ft = concat(varintField(1, timeSec), varintField(2, fnType))
+        return concat(varintField(1, SEFunctionId.CONFIRM_FITNESS_TYPE_ID), bytesField(9, bytesField(1, ft)))
+    }
+
     fun sportRequest(sportType: Int, state: Int): ByteArray {
         val ts = (System.currentTimeMillis() / 1000L).toInt()
         val req = concat(varintField(1, ts), varintField(2, sportType), varintField(3, state))

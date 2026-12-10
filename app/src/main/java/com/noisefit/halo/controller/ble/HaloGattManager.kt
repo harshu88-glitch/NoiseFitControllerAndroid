@@ -175,8 +175,7 @@ class HaloGattManager(
                 _state.update { it.copy(connected = true) }
                 log("Ready! Apricot 2-step active. Requesting MTU 247...")
                 g.requestMtu(247)
-                sendApricotProtobuf(SEWearCommands.setSystemTime())
-                sendApricotProtobuf(SEWearCommands.simple(SEFunctionId.GET_DEVICE_BATTERY_STATUS))
+                // Service-level on-connect hooks (time sync, battery, health sync) fire from HaloBleService.
             }
         }
 
@@ -281,26 +280,11 @@ class HaloGattManager(
                 _state.update { it.copy(watchFaces = items) }
             }
             SEFunctionId.GET_FITNESS_TYPE_ID_LIST -> {
-                val items = node.getMsg(9)?.getMsg(2)?.getMsgList(1).orEmpty()
-                log("📋 Watch holds ${items.size} fitness record(s)")
-                items.take(8).forEach { item ->
-                    val t = item.getInt(1) ?: 0L
-                    val fn = item.getIntOrNull(2) ?: 0
-                    sendApricotProtobuf(SEWearCommands.requestFitnessRecord(t, fn, false))
-                }
+                // HealthSyncEngine owns the 112->113->115 queue; see HealthSyncEngine.onWatchPacket.
+                log("📋 Fitness list handled by HealthSyncEngine (see Health tab)")
             }
             SEFunctionId.REQUEST_FITNESS_TYPE_ID -> {
-                val fit = node.getMsg(9) ?: return
-                val line = when {
-                    fit.getMsg(4) != null -> "🚶 Daily Steps=${fit.getMsg(4)?.getIntOrNull(9)}"
-                    fit.getMsg(5) != null -> {
-                        val s = fit.getMsg(5)!!
-                        "😴 Sleep ${s.getIntOrNull(4)}m Score=${s.getIntOrNull(5)}"
-                    }
-                    fit.getMsg(6) != null -> "❤️ HR Max=${fit.getMsg(6)?.getIntOrNull(4)} Min=${fit.getMsg(6)?.getIntOrNull(5)}"
-                    else -> "📊 Fitness payload synced"
-                }
-                _state.update { it.copy(fitnessSummaries = (it.fitnessSummaries + line).takeLast(30)) }
+                // Parsed + persisted + confirmed by HealthSyncEngine.
             }
         }
         onWatchEvent(id, node, full)

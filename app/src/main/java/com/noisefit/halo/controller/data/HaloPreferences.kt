@@ -36,4 +36,19 @@ class HaloPreferences(context: Context) {
     var weatherCity: String
         get() = prefs.getString("wx_city", "Jaipur") ?: "Jaipur"
         set(v) = prefs.edit().putString("wx_city", v).apply()
+
+    /** User explicitly disconnected; honor it across restarts (safety valve vs auto-reconnect loops). */
+    var autoConnectEnabled: Boolean
+        get() = prefs.getBoolean("auto_connect", true)
+        set(v) = prefs.edit().putBoolean("auto_connect", v).apply()
+
+    /** Timestamp ms of the last health sync (112 listing) kickoff. */
+    var lastHealthSyncMs: Long
+        get() = prefs.getLong("last_health_sync_ms", 0L)
+        set(v) = prefs.edit().putLong("last_health_sync_ms", v).apply()
+
+    /** Set once the user has been asked to whitelist us for battery (avoid nagging every launch). */
+    var batteryWhitelistRequested: Boolean
+        get() = prefs.getBoolean("batt_whitelist_req", false)
+        set(v) = prefs.edit().putBoolean("batt_whitelist_req", v).apply()
 }
