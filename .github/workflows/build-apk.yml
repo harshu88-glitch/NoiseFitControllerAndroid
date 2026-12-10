@@ -21,8 +21,8 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # Runner image ships Android SDK + build-tools preinstalled; the
+      # setup-android action hung on a license prompt in run 48617165579.
 
       - name: Decode release keystore (if provided)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')

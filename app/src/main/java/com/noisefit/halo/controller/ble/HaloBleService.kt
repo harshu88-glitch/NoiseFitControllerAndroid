@@ -20,9 +20,12 @@ import com.noisefit.halo.controller.ui.MainActivity
 import com.noisefit.halo.controller.widget.HaloWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class TallyUiState(
@@ -33,6 +36,14 @@ data class TallyUiState(
     val justCompletedRound: Boolean = false
 )
 
+data class ChantUiState(
+    val enabled: Boolean = false,
+    val buzzCount: Int = 0,
+    val lastBuzzMs: Long = 0L,
+    val nextBuzzInMs: Long = 0L,
+    val skippedOffline: Int = 0
+)
+
 class HaloBleService : Service() {
 
     companion object {
@@ -40,6 +51,9 @@ class HaloBleService : Service() {
         const val NOTIF_ID = 101
         const val ACTION_STOP_ALARM = "com.noisefit.halo.STOP_ALARM"
         const val ACTION_RING_WATCH = "com.noisefit.halo.RING_WATCH"
+        const val ACTION_TOGGLE_CHANT = "com.noisefit.halo.TOGGLE_CHANT"
+        const val CHANT_INTERVAL_MS = 5 * 60 * 1000L
+        const val CHANT_ACTION = "com.noisefit.halo.CHANT_BUZZ"
         @Volatile var instance: HaloBleService? = null
     }
 
@@ -55,7 +69,11 @@ class HaloBleService : Service() {
     lateinit var tallyPresenter: TallyWatchPresenter
     lateinit var healthSync: HealthSyncEngine
     private var watchdog: HaloWatchdog? = null
+    private var chantJob: Job? = null
     private var ringtone: Ringtone? = null
+
+    private val _chantState = MutableStateFlow(ChantUiState())
+    val chantState = _chantState.asStateFlow()
 
     private val _tallyState = MutableStateFlow(TallyUiState())
     val tallyState = _tallyState.asStateFlow()
@@ -93,6 +111,12 @@ class HaloBleService : Service() {
             onPing = { /* keepalive alarm is scheduled in onStartCommand/AlarmReceiver; re-arming every 20s would reset its 5-min timer and starve it */ }
         ).also { it.start() }
         healthSync.startPeriodicSync()
+        _chantState.value = ChantUiState(
+            enabled = prefs.chantReminderEnabled,
+            buzzCount = prefs.chantBuzzCount,
+            lastBuzzMs = prefs.lastChantBuzzMs
+        )
+        if (prefs.chantReminderEnabled) startChantLoop()
         _tallyState.value = TallyUiState(
             count = prefs.tallyCount,
             rounds = prefs.tallyRounds,
@@ -108,6 +132,11 @@ class HaloBleService : Service() {
         when (intent?.action) {
             ACTION_STOP_ALARM -> stopFindPhoneRing()
             ACTION_RING_WATCH -> gattManager.sendApricotProtobuf(SEWearCommands.simple(SEFunctionId.FIND_WEAR))
+            ACTION_TOGGLE_CHANT -> {
+                prefs.chantReminderEnabled = !prefs.chantReminderEnabled
+                if (prefs.chantReminderEnabled) startChantLoop() else stopChantLoop()
+            }
+            CHANT_ACTION -> buzzChantNow()
         }
         HaloKeepAlive.scheduleKeepAlive(this)
         if (prefs.autoConnectEnabled && !gattManager.state.value.connected) {
@@ -127,6 +156,7 @@ class HaloBleService : Service() {
     override fun onDestroy() {
         instance = null
         watchdog?.stop()
+        chantJob?.cancel()
         healthSync.stop()
         stopFindPhoneRing()
         gattManager.disconnect()
@@ -161,6 +191,67 @@ class HaloBleService : Service() {
                 tallyRepository.onWatchEvent(id, node)
             }
         }
+    }
+
+    // ── Chant reminder: one FIND_WEAR buzz every 5 min while enabled ──
+
+    fun setChantEnabled(enabled: Boolean) {
+        prefs.chantReminderEnabled = enabled
+        if (enabled) {
+            if (prefs.lastChantBuzzMs == 0L) prefs.lastChantBuzzMs = System.currentTimeMillis()
+            startChantLoop()
+        } else {
+            stopChantLoop()
+        }
+        _chantState.value = _chantState.value.copy(enabled = enabled, lastBuzzMs = prefs.lastChantBuzzMs)
+        updateStatusNotification()
+    }
+
+    private fun startChantLoop() {
+        chantJob?.cancel()
+        chantJob = serviceScope.launch {
+            while (isActive) {
+                val last = prefs.lastChantBuzzMs
+                val elapsed = if (last == 0L) CHANT_INTERVAL_MS else System.currentTimeMillis() - last
+                val wait = (CHANT_INTERVAL_MS - elapsed).coerceIn(1_000L, CHANT_INTERVAL_MS)
+                _chantState.value = _chantState.value.copy(enabled = true, nextBuzzInMs = wait)
+                // Tick every 5s so the UI countdown stays live.
+                var waited = 0L
+                while (waited < wait && isActive) {
+                    delay(5_000L)
+                    waited += 5_000L
+                    val remaining = (wait - waited).coerceAtLeast(0L)
+                    _chantState.value = _chantState.value.copy(nextBuzzInMs = remaining)
+                }
+                if (!isActive) break
+                buzzChantNow()
+            }
+        }
+    }
+
+    private fun stopChantLoop() {
+        chantJob?.cancel()
+        chantJob = null
+        _chantState.value = _chantState.value.copy(enabled = false, nextBuzzInMs = 0L)
+    }
+
+    /** Single chant buzz. Skips (and counts) when the watch is offline instead of queueing a burst. */
+    fun buzzChantNow(): Boolean {
+        if (!gattManager.state.value.connected) {
+            _chantState.value = _chantState.value.copy(skippedOffline = _chantState.value.skippedOffline + 1)
+            prefs.lastChantBuzzMs = System.currentTimeMillis()
+            _chantState.value = _chantState.value.copy(lastBuzzMs = prefs.lastChantBuzzMs)
+            return false
+        }
+        gattManager.sendApricotProtobuf(SEWearCommands.simple(SEFunctionId.FIND_WEAR))
+        prefs.lastChantBuzzMs = System.currentTimeMillis()
+        prefs.chantBuzzCount += 1
+        _chantState.value = _chantState.value.copy(
+            buzzCount = prefs.chantBuzzCount,
+            lastBuzzMs = prefs.lastChantBuzzMs,
+            nextBuzzInMs = CHANT_INTERVAL_MS
+        )
+        return true
     }
 
     fun stepTally(delta: Int) {
@@ -228,7 +319,8 @@ class HaloBleService : Service() {
     private fun updateStatusNotification() {
         val mgr = getSystemService(NotificationManager::class.java)
         val batt = gattManager.state.value.battery?.let { " | Battery $it%" } ?: ""
-        mgr.notify(NOTIF_ID, buildNotification("Tally ${prefs.tallyCount}/${prefs.tallyTarget}$batt"))
+        val chant = if (prefs.chantReminderEnabled) " | Chant 5m ON" else ""
+        mgr.notify(NOTIF_ID, buildNotification("Tally ${prefs.tallyCount}/${prefs.tallyTarget}$batt$chant"))
     }
 
     private fun createChannel() {
@@ -241,12 +333,15 @@ class HaloBleService : Service() {
     private fun buildNotification(text: String): Notification {
         val openPi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stopPi = PendingIntent.getService(this, 1, Intent(this, HaloBleService::class.java).setAction(ACTION_STOP_ALARM), PendingIntent.FLAG_IMMUTABLE)
+        val chantPi = PendingIntent.getService(this, 2, Intent(this, HaloBleService::class.java).setAction(ACTION_TOGGLE_CHANT), PendingIntent.FLAG_IMMUTABLE)
+        val chantLabel = if (prefs.chantReminderEnabled) "Chant: ON (5m)" else "Chant: OFF"
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("NoiseFit Halo Connected")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(openPi)
             .addAction(android.R.drawable.ic_lock_silent_mode_off, "Stop Alarm", stopPi)
+            .addAction(android.R.drawable.ic_menu_edit, chantLabel, chantPi)
             .setOngoing(true)
             .build()
     }

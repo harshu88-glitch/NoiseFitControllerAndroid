@@ -31,15 +31,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val SurfaceCard = Color(0xFF121720)
-private val SurfaceSubtle = Color(0xFF1A212E)
-private val BorderHairline = Color(0xFF242D3D)
-private val TextPrimary = Color(0xFFF8FAFC)
-private val TextMuted = Color(0xFF8B95A5)
-private val EmeraldHealthy = Color(0xFF22C55E)
-private val AmberCaution = Color(0xFFF59E0B)
-private val RedAlert = Color(0xFFEF4444)
-private val Accent = Color(0xFF38BDF8)
+private val SurfaceCard = Color(0xFFFFFBF2)
+private val SurfaceSubtle = Color(0xFFFBF6E9)
+private val BorderHairline = Color(0xFFE7DFCE)
+private val TextPrimary = Color(0xFF1C1917)
+private val TextMuted = Color(0xFF57534E)
+private val EmeraldHealthy = Color(0xFF15803D)
+private val AmberCaution = Color(0xFFB45309)
+private val RedAlert = Color(0xFFB91C1C)
+private val Accent = Color(0xFFB45309)
 
 private fun fmtDate(sec: Long): String =
     SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(sec * 1000L))
@@ -289,7 +289,7 @@ private fun Sparkline(values: List<Int>, color: Color, modifier: Modifier = Modi
     val minV = values.minOrNull() ?: 0
     val maxV = values.maxOrNull() ?: 1
     val range = (maxV - minV).coerceAtLeast(1)
-    Canvas(modifier = modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF0A0D12))) {
+    Canvas(modifier = modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFFBF6E9))) {
         if (values.size < 2) return@Canvas
         val w = size.width
         val h = size.height

@@ -51,4 +51,19 @@ class HaloPreferences(context: Context) {
     var batteryWhitelistRequested: Boolean
         get() = prefs.getBoolean("batt_whitelist_req", false)
         set(v) = prefs.edit().putBoolean("batt_whitelist_req", v).apply()
+
+    /** Chant reminder: vibrate the watch every 5 minutes while enabled. */
+    var chantReminderEnabled: Boolean
+        get() = prefs.getBoolean("chant_reminder_enabled", false)
+        set(v) = prefs.edit().putBoolean("chant_reminder_enabled", v).apply()
+
+    /** Wall-clock ms of the last chant buzz (for "next buzz in m:ss" UI). */
+    var lastChantBuzzMs: Long
+        get() = prefs.getLong("last_chant_buzz_ms", 0L)
+        set(v) = prefs.edit().putLong("last_chant_buzz_ms", v).apply()
+
+    /** Total chant buzzes sent this install. */
+    var chantBuzzCount: Int
+        get() = prefs.getInt("chant_buzz_count", 0)
+        set(v) = prefs.edit().putInt("chant_buzz_count", v).apply()
 }
