@@ -32,7 +32,8 @@ private fun fmtTime(ms: Long): String =
 
 @Composable
 fun ChantCard(service: HaloBleService?, connected: Boolean) {
-    val chant by (service?.chantState?.collectAsState() ?: remember { mutableStateOf(ChantUiState()) })
+    val chantFlow = remember(service) { service?.chantState }
+    val chant by chantFlow?.collectAsState() ?: remember { mutableStateOf(ChantUiState()) }
     var enabled by remember(service) { mutableStateOf(service?.prefs?.chantReminderEnabled ?: false) }
     // Keep local toggle in sync when the service state changes (notification toggle etc.).
     LaunchedEffect(chant.enabled) { enabled = chant.enabled }

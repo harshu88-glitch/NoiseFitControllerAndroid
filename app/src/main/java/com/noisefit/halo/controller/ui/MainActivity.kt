@@ -110,7 +110,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun HaloAppScreen(service: HaloBleService?, onOpenNotifSettings: () -> Unit) {
-    val state by (service?.gattManager?.state?.collectAsState() ?: remember { mutableStateOf(HaloUiState()) })
+    val stateFlow = remember(service) { service?.gattManager?.state }
+    val state by stateFlow?.collectAsState() ?: remember { mutableStateOf(HaloUiState()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var macInput by remember(service) { mutableStateOf(service?.prefs?.savedMac ?: "F5:FF:FF:21:80:D9") }
 
@@ -237,7 +238,8 @@ fun TallyTab(service: HaloBleService?) {
 @Composable
 fun SettingsTab(service: HaloBleService?, onOpenNotifSettings: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val state by (service?.gattManager?.state?.collectAsState() ?: remember { mutableStateOf(HaloUiState()) })
+    val stateFlow2 = remember(service) { service?.gattManager?.state }
+    val state by stateFlow2?.collectAsState() ?: remember { mutableStateOf(HaloUiState()) }
     LaunchedEffect(Unit) { HaloKeepAlive.scheduleKeepAlive(context.applicationContext) }
     var batteryOk by remember { mutableStateOf(HaloKeepAlive.isBatteryWhitelisted(context)) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

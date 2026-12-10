@@ -49,12 +49,12 @@ private fun fmtMs(ms: Long): String =
 
 @Composable
 fun HealthScreen(service: HaloBleService?, state: HaloUiState) {
-    val samples by service?.healthSync?.recentSamples?.collectAsState(initial = emptyList())
-        ?: remember { mutableStateOf(emptyList()) }
-    val records by service?.healthSync?.recentRecords?.collectAsState(initial = emptyList())
-        ?: remember { mutableStateOf(emptyList()) }
-    val syncState by service?.healthSync?.syncState?.collectAsState()
-        ?: remember { mutableStateOf(HealthSyncEngine.SyncState.IDLE) }
+    val samplesFlow = remember(service) { service?.healthSync?.recentSamples }
+    val recordsFlow = remember(service) { service?.healthSync?.recentRecords }
+    val syncFlow = remember(service) { service?.healthSync?.syncState }
+    val samples by samplesFlow?.collectAsState(initial = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val records by recordsFlow?.collectAsState(initial = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val syncState by syncFlow?.collectAsState() ?: remember { mutableStateOf(HealthSyncEngine.SyncState.IDLE) }
 
     var streaming by remember { mutableStateOf(false) }
     var rtHr by remember { mutableStateOf(false) }
