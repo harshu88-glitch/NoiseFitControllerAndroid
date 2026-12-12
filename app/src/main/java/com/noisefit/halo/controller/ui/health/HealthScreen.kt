@@ -27,6 +27,7 @@ import com.noisefit.halo.controller.data.health.HealthSampleEntity
 import com.noisefit.halo.controller.data.health.HealthSyncEngine
 import com.noisefit.halo.controller.proto.SEFunctionId
 import com.noisefit.halo.controller.proto.SEWearCommands
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -49,12 +50,12 @@ private fun fmtMs(ms: Long): String =
 
 @Composable
 fun HealthScreen(service: HaloBleService?, state: HaloUiState) {
-    val samplesFlow = remember(service) { service?.healthSync?.recentSamples }
-    val recordsFlow = remember(service) { service?.healthSync?.recentRecords }
-    val syncFlow = remember(service) { service?.healthSync?.syncState }
-    val samples by samplesFlow?.collectAsState(initial = emptyList()) ?: remember { mutableStateOf(emptyList()) }
-    val records by recordsFlow?.collectAsState(initial = emptyList()) ?: remember { mutableStateOf(emptyList()) }
-    val syncState by syncFlow?.collectAsState() ?: remember { mutableStateOf(HealthSyncEngine.SyncState.IDLE) }
+    val samplesFlow = remember(service) { service?.healthSync?.recentSamples ?: MutableStateFlow(emptyList()) }
+    val recordsFlow = remember(service) { service?.healthSync?.recentRecords ?: MutableStateFlow(emptyList()) }
+    val syncFlow = remember(service) { service?.healthSync?.syncState ?: MutableStateFlow(HealthSyncEngine.SyncState.IDLE) }
+    val samples by samplesFlow.collectAsState(initial = emptyList())
+    val records by recordsFlow.collectAsState(initial = emptyList())
+    val syncState by syncFlow.collectAsState()
 
     var streaming by remember { mutableStateOf(false) }
     var rtHr by remember { mutableStateOf(false) }

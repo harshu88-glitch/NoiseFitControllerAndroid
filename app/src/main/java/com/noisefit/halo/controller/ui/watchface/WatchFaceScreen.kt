@@ -32,6 +32,7 @@ import com.noisefit.halo.controller.ble.watchface.WatchFaceTransferEngine
 import com.noisefit.halo.controller.domain.watchface.*
 import com.noisefit.halo.controller.proto.SEFunctionId
 import com.noisefit.halo.controller.proto.SEWearCommands
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 private val SurfaceCard = Color(0xFF121720)
@@ -58,7 +59,8 @@ fun WatchFaceScreen(service: HaloBleService?, state: HaloUiState) {
     val engine = remember(service) {
         service?.gattManager?.let { WatchFaceTransferEngine(it, scope) }
     }
-    val progress by (engine?.progress?.collectAsState() ?: remember { mutableStateOf(TransferProgress()) })
+    val progressFlow = remember(engine) { engine?.progress ?: MutableStateFlow(TransferProgress()) }
+    val progress by progressFlow.collectAsState()
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()

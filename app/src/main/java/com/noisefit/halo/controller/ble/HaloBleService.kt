@@ -4,6 +4,7 @@ import android.app.*
 import android.content.Intent
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
@@ -124,7 +125,14 @@ class HaloBleService : Service() {
             musicMode = prefs.tallyMusicMode
         )
         createChannel()
-        startForeground(NOTIF_ID, buildNotification("Ready for ${TallyRepository.maskMac(prefs.savedMac)}"))
+        // Android 14 requires the declared FGS type at startForeground time;
+        // the 2-arg overload throws SecurityException there. Guarded for older APIs.
+        val notif = buildNotification("Ready for ${TallyRepository.maskMac(prefs.savedMac)}")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
         HaloWidgetProvider.updateAll(this, null, false)
     }
 
@@ -160,7 +168,8 @@ class HaloBleService : Service() {
         healthSync.stop()
         stopFindPhoneRing()
         gattManager.disconnect()
-        HaloKeepAlive.scheduleRestart(this, 3_000L)
+        // NOTE: no restart alarm from onDestroy. XOS/AMS also fires BootReceiver/alerts,
+        // and a self-restart here creates a crash-restart loop if onCreate ever throws.
         super.onDestroy()
     }
 
@@ -317,7 +326,7 @@ class HaloBleService : Service() {
     }
 
     private fun updateStatusNotification() {
-        val mgr = getSystemService(NotificationManager::class.java)
+        val mgr = getSystemService(NotificationManager::class.java) ?: return
         val batt = gattManager.state.value.battery?.let { " | Battery $it%" } ?: ""
         val chant = if (prefs.chantReminderEnabled) " | Chant 5m ON" else ""
         mgr.notify(NOTIF_ID, buildNotification("Tally ${prefs.tallyCount}/${prefs.tallyTarget}$batt$chant"))

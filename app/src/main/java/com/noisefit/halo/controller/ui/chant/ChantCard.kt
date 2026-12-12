@@ -15,6 +15,7 @@ import com.noisefit.halo.controller.ble.HaloBleService
 import com.noisefit.halo.controller.ui.theme.Paper
 import com.noisefit.halo.controller.ui.theme.PaperSectionTitle
 import com.noisefit.halo.controller.ui.theme.PaperSheet
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.noisefit.halo.controller.ui.theme.PaperSwitchRow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -32,8 +33,8 @@ private fun fmtTime(ms: Long): String =
 
 @Composable
 fun ChantCard(service: HaloBleService?, connected: Boolean) {
-    val chantFlow = remember(service) { service?.chantState }
-    val chant by chantFlow?.collectAsState() ?: remember { mutableStateOf(ChantUiState()) }
+    val chantFlow = remember(service) { service?.chantState ?: MutableStateFlow(ChantUiState()) }
+    val chant by chantFlow.collectAsState()
     var enabled by remember(service) { mutableStateOf(service?.prefs?.chantReminderEnabled ?: false) }
     // Keep local toggle in sync when the service state changes (notification toggle etc.).
     LaunchedEffect(chant.enabled) { enabled = chant.enabled }
